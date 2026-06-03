@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Caption & Translation</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0e0e0f;
+  --surface: #1a1a1c;
+  --surface2: #242426;
+  --border: #2e2e32;
+  --accent: #00e5a0;
+  --accent-dim: rgba(0,229,160,0.12);
+  --text: #f0f0f0;
+  --text-muted: #888;
+  --text-dim: #555;
+  --red: #ff4d4d;
+  --amber: #ffb740;
+  --mono: 'IBM Plex Mono', monospace;
+  --sans: 'IBM Plex Sans', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 15px; }
+
+body { display: flex; flex-direction: column; min-height: 100vh; }
+
+header {
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.logo {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.logo span { color: var(--text-muted); }
+
+.status-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: background 0.3s;
+}
+.dot.live { background: var(--red); animation: blink 1s infinite; }
+.dot.ready { background: var(--accent); }
+.dot.processing { background: var(--amber); }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+.main { flex: 1; display: flex; flex-direction: column; padding: 24px 28px; gap: 20px; }
+
+.controls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+button {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 10px 20px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+button:disabled { opacity: 0.3; cursor: not-allowed; }
+button.primary {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg);
+}
+button.danger { border-color: var(--red); color: var(--red); }
+button.danger:hover:not(:disabled) { background: rgba(255,77,77,0.1); }
+
+.lang-selector {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  align-items: center;
+}
+.lang-label { font-family: var(--mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.06em; text-transform: uppercase; margin-right: 4px; }
+.lang-btn {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 6px 12px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  transition: all 0.15s;
+  text-transform: none;
+}
+.lang-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.lang-btn:hover:not(.active) { border-color: var(--text-dim); color: var(--text); }
+
+.info-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.6;
+  display: none;
+}
+.info-bar.show { display: block; }
+.info-bar strong { color: var(--amber); font-weight: 500; }
+
+.captions {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 300px;
+  scroll-behavior: smooth;
+}
+.captions::-webkit-scrollbar { width: 4px; }
+.captions::-webkit-scrollbar-track { background: transparent; }
+.captions::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.empty-state {
+  margin: auto;
+  text-align: center;
+  color: var(--text-dim);
+}
+.empty-state .icon {
+  font-size: 36px;
+  margin-bottom: 12px;
+  opacity: 0.4;
+}
+.empty-state p { font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; line-height: 2; }
+
+.caption-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: fadeIn 0.2s ease;
+}
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+.caption-block.interim .original-text { color: var(--text-muted); }
+.caption-block.interim { opacity: 0.65; }
+
+.caption-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lang-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid;
+}
+.lang-tag.zh { border-color: #6e9fff; color: #6e9fff; background: rgba(110,159,255,0.08); }
+.lang-tag.en { border-color: #a78bfa; color: #a78bfa; background: rgba(167,139,250,0.08); }
+.lang-tag.ms { border-color: #34d399; color: #34d399; background: rgba(52,211,153,0.08); }
+.lang-tag.unknown { border-color: var(--text-dim); color: var(--text-dim); }
+.ts {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.original-text {
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text);
+}
+.translation-text {
+  font-size: 14px;
+  color: var(--text-muted);
+  padding-left: 1px;
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+  font-style: italic;
+  line-height: 1.5;
+}
+.translation-text.loading { color: var(--text-dim); font-style: normal; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; }
+.translation-text.error { color: var(--red); font-style: normal; }
+
+.target-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.04em;
+  margin-right: 6px;
+}
+
+footer {
+  padding: 14px 28px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  letter-spacing: 0.04em;
+  display: flex;
+  gap: 20px;
+  flex-shrink: 0;
+}
+.footer-stat span { color: var(--text-muted); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Live<span>/</span>Caption</div>
+  <div class="status-pill">
+    <div class="dot" id="dot"></div>
+    <span id="status-text">待机</span>
+  </div>
+</header>
+
+<div class="main">
+  <div class="controls">
+    <button class="primary" id="btn-start">▶ 开始捕获</button>
+    <button id="btn-stop" disabled>■ 停止</button>
+    <button id="btn-clear">清空字幕</button>
+    <div class="lang-selector">
+      <span class="lang-label">翻译成</span>
+      <button class="lang-btn active" data-lang="zh">中文</button>
+      <button class="lang-btn" data-lang="en">English</button>
+      <button class="lang-btn" data-lang="both">双语</button>
+    </div>
+  </div>
+
+  <div class="info-bar" id="info-bar">
+    <strong>使用说明：</strong>点击"开始捕获"后，Chrome 会弹出窗口让你选择要分享的标签页（YouTube / Meet 等）。
+    请勾选 <strong>"分享标签页音频"</strong>，然后点确认。字幕会自动出现在下方。
+  </div>
+
+  <div class="captions" id="captions">
+    <div class="empty-state" id="empty-state">
+      <div class="icon">◈</div>
+      <p>点击"开始捕获"选择 Chrome 标签页<br>支持 YouTube · Google Meet · Zoom · 任意网页音频<br>自动识别中文 / English / Bahasa Melayu</p>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <div class="footer-stat">字幕数 <span id="count">0</span></div>
+  <div class="footer-stat">识别语言 <span id="detected-lang">—</span></div>
+  <div class="footer-stat">MyMemory API · 无需注册</div>
+</footer>
+
+<script>
+const dot = document.getElementById('dot');
+const statusText = document.getElementById('status-text');
+const btnStart = document.getElementById('btn-start');
+const btnStop = document.getElementById('btn-stop');
+const btnClear = document.getElementById('btn-clear');
+const captionsEl = document.getElementById('captions');
+const emptyState = document.getElementById('empty-state');
+const infoBar = document.getElementById('info-bar');
+const countEl = document.getElementById('count');
+const detectedLangEl = document.getElementById('detected-lang');
+
+let targetLang = 'zh';
+let running = false;
+let recs = [];
+let interimBlock = null;
+let captionCount = 0;
+let lastFinal = '';
+let audioStream = null;
+
+document.querySelectorAll('.lang-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    targetLang = btn.dataset.lang;
+  });
+});
+
+function setStatus(state, msg) {
+  statusText.textContent = msg;
+  dot.className = 'dot ' + state;
+}
+
+function getTimestamp() {
+  return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function detectLang(text) {
+  const zh = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+  const ms = (text.match(/\b(yang|dan|di|ke|dari|untuk|dengan|ini|itu|ada|tidak|saya|kami|mereka|boleh|akan|sudah|juga|atau|tetapi|bila|kalau|semua|orang|dalam|pada|lagi|bagi|oleh|telah|kita|anda)\b/gi) || []).length;
+  const total = text.replace(/\s/g, '').length || 1;
+  if (zh / total > 0.15) return 'zh';
+  if (ms >= 2) return 'ms';
+  return 'en';
+}
+
+function langLabel(code) {
+  return { zh: '中文', en: 'EN', ms: 'MS', unknown: '?' }[code] || '?';
+}
+
+function langName(code) {
+  return { zh: 'Chinese', en: 'English', ms: 'Malay' }[code] || 'Unknown';
+}
+
+async function translate(text, sourceLang) {
+  const targets = [];
+  if (targetLang === 'both') {
+    if (sourceLang !== 'zh') targets.push('zh');
+    if (sourceLang !== 'en') targets.push('en');
+  } else {
+    if (targetLang !== sourceLang) targets.push(targetLang);
+  }
+  if (targets.length === 0) return null;
+
+  const langMap = { zh: 'zh-CN', en: 'en', ms: 'ms' };
+  const results = [];
+  for (const t of targets) {
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${langMap[sourceLang] || sourceLang}|${langMap[t] || t}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const translated = data.responseData?.translatedText;
+      if (translated && translated !== text) {
+        const label = t === 'zh' ? '中文' : t === 'en' ? 'English' : 'Bahasa';
+        results.push(`[${label}] ${translated}`);
+      }
+    } catch (e) {}
+  }
+  return results.length > 0 ? results.join('\n') : null;
+}
+
+function addCaption(text, sourceLang, isInterim) {
+  if (emptyState) emptyState.style.display = 'none';
+
+  if (isInterim) {
+    if (!interimBlock) {
+      interimBlock = document.createElement('div');
+      interimBlock.className = 'caption-block interim';
+      captionsEl.appendChild(interimBlock);
+    }
+    interimBlock.innerHTML = `
+      <div class="caption-meta">
+        <span class="lang-tag ${sourceLang}">${langLabel(sourceLang)}</span>
+        <span class="ts">${getTimestamp()}</span>
+      </div>
+      <div class="original-text">${escHtml(text)}</div>
+    `;
+    captionsEl.scrollTop = captionsEl.scrollHeight;
+    return;
+  }
+
+  if (interimBlock) { interimBlock.remove(); interimBlock = null; }
+
+  const block = document.createElement('div');
+  block.className = 'caption-block';
+  block.innerHTML = `
+    <div class="caption-meta">
+      <span class="lang-tag ${sourceLang}">${langLabel(sourceLang)}</span>
+      <span class="ts">${getTimestamp()}</span>
+    </div>
+    <div class="original-text">${escHtml(text)}</div>
+    <div class="translation-text loading">translating…</div>
+  `;
+  captionsEl.appendChild(block);
+  captionsEl.scrollTop = captionsEl.scrollHeight;
+
+  captionCount++;
+  countEl.textContent = captionCount;
+  detectedLangEl.textContent = langName(sourceLang);
+
+  translate(text, sourceLang).then(result => {
+    const t = block.querySelector('.translation-text');
+    if (result) {
+      t.classList.remove('loading');
+      t.style.whiteSpace = 'pre-line';
+      t.textContent = result;
+    } else {
+      t.remove();
+    }
+  }).catch(() => {
+    const t = block.querySelector('.translation-text');
+    t.classList.remove('loading');
+    t.classList.add('error');
+    t.textContent = '翻译失败';
+  });
+}
+
+function escHtml(t) {
+  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function makeRecognizer(lang) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  const rec = new SR();
+  rec.lang = lang;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  return rec;
+}
+
+async function startCapture() {
+  infoBar.classList.add('show');
+  setStatus('processing', '请求权限中…');
+
+  // Step 1: request mic permission ONCE upfront — all 3 recognizers share this grant
+  let micStream;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    micStream.getTracks().forEach(t => t.stop()); // we only needed the permission, not the stream
+  } catch (e) {
+    setStatus('', '麦克风权限被拒绝');
+    infoBar.classList.remove('show');
+    alert('需要麦克风权限才能使用语音识别。\n\n请在 Chrome 地址栏左侧点击锁头图标 → 允许麦克风。');
+    return;
+  }
+
+  // Step 2: capture tab audio
+  let tabStream;
+  try {
+    tabStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser' },
+      audio: { suppressLocalAudioPlayback: false },
+      preferCurrentTab: true
+    });
+  } catch (e) {
+    if (e.name === 'NotAllowedError') {
+      setStatus('', '已取消');
+      infoBar.classList.remove('show');
+      return;
+    }
+    try {
+      tabStream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+    } catch (e2) {
+      alert('无法捕获标签页音频。\n\n请确认：\n1. 使用 Chrome 浏览器\n2. 选择标签页时勾选"分享音频"\n\n错误：' + e2.message);
+      infoBar.classList.remove('show');
+      setStatus('', '捕获失败');
+      return;
+    }
+  }
+
+  audioStream = tabStream;
+  running = true;
+  btnStart.disabled = true;
+  btnStop.disabled = false;
+  setStatus('live', '实时捕获中');
+
+  tabStream.getAudioTracks()[0]?.addEventListener('ended', () => { if (running) stopCapture(); });
+  tabStream.getVideoTracks()[0]?.addEventListener('ended', () => { if (running) stopCapture(); });
+
+  const langs = ['zh-CN', 'en-US', 'ms-MY'];
+  let lastCommit = '';
+
+  // Step 3: start recognizers one at a time with a gap to avoid permission re-prompts
+  for (let i = 0; i < langs.length; i++) {
+    const lang = langs[i];
+    const rec = makeRecognizer(lang);
+    if (!rec) continue;
+    recs.push(rec);
+
+    rec.onresult = (e) => {
+      let interim = '', final = '';
+      for (let j = e.resultIndex; j < e.results.length; j++) {
+        const r = e.results[j];
+        if (r.isFinal) final += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      const text = final || interim;
+      if (!text.trim()) return;
+      const detLang = detectLang(text);
+      if (final.trim() && final.trim() !== lastCommit) {
+        lastCommit = final.trim();
+        addCaption(final.trim(), detLang, false);
+      } else if (interim.trim()) {
+        addCaption(interim.trim(), detLang, true);
+      }
+    };
+
+    rec.onend = () => { if (running) { try { rec.start(); } catch(e){} } };
+    rec.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') console.warn(lang, e.error); };
+
+    await new Promise(resolve => setTimeout(resolve, 300));
+    try { rec.start(); } catch(e) {}
+  }
+}
+
+function stopCapture() {
+  running = false;
+  recs.forEach(r => { try { r.stop(); r.abort(); } catch(e){} });
+  recs = [];
+  if (audioStream) { audioStream.getTracks().forEach(t => t.stop()); audioStream = null; }
+  if (interimBlock) { interimBlock.remove(); interimBlock = null; }
+  btnStart.disabled = false;
+  btnStop.disabled = true;
+  setStatus('', '已停止');
+  infoBar.classList.remove('show');
+}
+
+btnStart.addEventListener('click', startCapture);
+btnStop.addEventListener('click', stopCapture);
+btnClear.addEventListener('click', () => {
+  [...captionsEl.querySelectorAll('.caption-block')].forEach(b => b.remove());
+  emptyState.style.display = '';
+  interimBlock = null;
+  captionCount = 0;
+  countEl.textContent = '0';
+  detectedLangEl.textContent = '—';
+});
+
+if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+  setStatus('', '浏览器不支持');
+  btnStart.disabled = true;
+  btnStart.textContent = '请用 Chrome 浏览器';
+}
+</script>
+</body>
+</html>
